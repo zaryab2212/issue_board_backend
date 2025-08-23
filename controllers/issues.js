@@ -27,17 +27,43 @@ export const getIssues = async (req, res) => {
       const filter = {};
       if (status) filter.status = status;
       if (priority) filter.priority = priority;
-      if (tags) filter.tags = { $in: tags.split(",") };
+      if (tags) {
+        const tagArray = tags.split(",").map(tag => tag.trim());
+        filter.tags = { $in: tagArray.map(tag => new RegExp(tag, "i")) };
+      }
       if (q) filter.title = { $regex: q, $options: "i" };
   
-      const issues = await Issue.find(filter)
-        .sort({ [sortBy]: order === "asc" ? 1 : -1 })
-        .skip((page - 1) * limit)
-        .limit(Number(limit));
-  
-      const total = await Issue.countDocuments(filter);
-  
-      res.json({ data: issues, total });
+      let sortOptions = {};
+      
+      if (sortBy === "priority") {
+        const priorityMap = { high: 3, medium: 2, low: 1 };
+        sortOptions = {priority: order === "asc" ? 1 : -1 };
+        
+        const issues = await Issue.find(filter)
+          .sort(sortOptions)
+          .skip((page - 1) * limit)
+          .limit(Number(limit))
+          .lean();
+        
+        issues.sort((a, b) => {
+          const aPriority = priorityMap[a.priority] || 0;
+          const bPriority = priorityMap[b.priority] || 0;
+          return order === "asc" ? aPriority - bPriority : bPriority - aPriority;
+        });
+        
+        const total = await Issue.countDocuments(filter);
+        return res.json({ data: issues, total });
+      } else {
+        sortOptions = { [sortBy]: order === "asc" ? 1 : -1 };
+        
+        const issues = await Issue.find(filter)
+          .sort(sortOptions)
+          .skip((page - 1) * limit)
+          .limit(Number(limit));
+        
+        const total = await Issue.countDocuments(filter);
+        res.json({ data: issues, total });
+      }
     } catch (err) {
       res.status(500).json({ message: err.message });
     }
